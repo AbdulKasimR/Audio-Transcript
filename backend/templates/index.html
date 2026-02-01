@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Audio Transcription</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="app">
+    <header class="app-header">
+      <h1>Audio Transcription</h1>
+      <p class="lead">Quickly upload or drag an audio file to transcribe and generate a short summary.</p>
+    </header>
+
+    <section class="uploader">
+      <form id="uploadForm" method="POST" enctype="multipart/form-data" action="/">
+        <div id="dropZone" class="drop-zone">
+          <input id="fileInput" type="file" name="audio_file" accept="audio/*" required />
+          <div class="drop-content">
+            <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 5 17 10"/><line x1="12" y1="5" x2="12" y2="19"/></svg>
+            <div class="drop-text">Drop audio file here or <button type="button" class="btn-link" id="browseBtn">browse</button></div>
+            <div class="muted">Supported: mp3, wav, m4a, ogg</div>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button id="submitBtn" type="submit" class="btn-primary">Upload & Transcribe</button>
+        </div>
+      </form>
+
+      <div id="status" class="status hidden">
+        <div class="spinner" aria-hidden="true"></div>
+        <div id="statusText">Uploading...</div>
+      </div>
+    </section>
+
+    <section id="results" class="results hidden">
+      <div class="card">
+        <div class="card-header">
+          <h2>Transcript</h2>
+          <div class="card-actions">
+            <audio id="player" controls class="audio-player" style="display:none"></audio>
+            <button id="copyBtn" class="btn-small">Copy</button>
+            <button id="downloadBtn" class="btn-small">Download</button>
+          </div>
+        </div>
+        <pre id="transcriptText" class="card-body">{{ transcript if transcript else '' }}</pre>
+        <h3>Summary</h3>
+        <p id="summaryText">{{ summary if summary else '' }}</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">Built with ❤️ & Whisper · <em>Local dev mode</em></footer>
+
+  <script>
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const browseBtn = document.getElementById('browseBtn');
+    const uploadForm = document.getElementById('uploadForm');
+    const submitBtn = document.getElementById('submitBtn');
+    const statusEl = document.getElementById('status');
+    const statusText = document.getElementById('statusText');
+    const results = document.getElementById('results');
+    const transcriptText = document.getElementById('transcriptText');
+    const summaryText = document.getElementById('summaryText');
+    const copyBtn = document.getElementById('copyBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const player = document.getElementById('player');
+
+    // Click browse opens file picker
+    browseBtn.addEventListener('click', () => fileInput.click());
+
+    // Drag & drop
+    ['dragenter','dragover'].forEach(evt => {
+      dropZone.addEventListener(evt, (e) => { e.preventDefault(); dropZone.classList.add('drag'); });
+    });
+    ['dragleave','drop'].forEach(evt => {
+      dropZone.addEventListener(evt, (e) => { e.preventDefault(); dropZone.classList.remove('drag'); });
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      if (e.dataTransfer.files && e.dataTransfer.files.length) {
+        fileInput.files = e.dataTransfer.files;
+      }
+    });
+
+    uploadForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!fileInput.files.length) return alert('Please pick an audio file.');
+
+      const file = fileInput.files[0];
+      const form = new FormData();
+      form.append('audio_file', file);
+
+      statusEl.classList.remove('hidden');
+      statusText.textContent = 'Uploading & transcribing — this may take a minute...';
+      submitBtn.disabled = true;
+
+      try {
+        const resp = await fetch('/api/transcribe', { method: 'POST', body: form });
+        if (!resp.ok) throw new Error('Server error');
+        const data = await resp.json();
+
+        // Show transcript and summary
+        transcriptText.textContent = data.transcript || '';
+        summaryText.textContent = data.summary || '';
+        results.classList.remove('hidden');
+
+        // Prepare audio player
+        const url = URL.createObjectURL(file);
+        player.src = url;
+        player.style.display = 'inline-block';
+
+        copyBtn.addEventListener('click', async () => {
+          await navigator.clipboard.writeText(data.transcript || '');
+          copyBtn.textContent = 'Copied';
+          setTimeout(() => copyBtn.textContent = 'Copy', 1500);
+        });
+
+        downloadBtn.addEventListener('click', () => {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([data.transcript || ''], {type: 'text/plain'}));
+          a.download = 'transcript.txt';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        });
+
+      } catch (err) {
+        console.error(err);
+        alert('Transcription failed. Check server logs.');
+      } finally {
+        statusEl.classList.add('hidden');
+        submitBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
